@@ -1,0 +1,182 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12 mb-4">
+        <h2>{{ project.name }}</h2>
+        <p class="text-muted">{{ project.description }}</p>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Dataset Section -->
+    <div class="col-md-6">
+        <div class="card mb-4">
+            <div class="card-header">Dataset Management</div>
+            <div class="card-body">
+                <form id="uploadForm">
+                    <div class="mb-3">
+                        <label for="file" class="form-label">Upload Dataset (ZIP)</label>
+                        <input class="form-control" type="file" id="file" name="file" accept=".zip" required>
+                        <div class="form-text">Must contain data.yaml and images/labels folders.</div>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="uploadBtn">Upload Dataset</button>
+                    <div id="uploadStatus" class="mt-2"></div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Training Configuration -->
+    <div class="col-md-6">
+        <div class="card mb-4">
+            <div class="card-header">Start Training</div>
+            <div class="card-body">
+                <form id="trainForm">
+                    <div class="mb-3">
+                        <label class="form-label">YOLO Model</label>
+                        <select class="form-select" name="model">
+                            <option value="yolov8n.pt">yolov8n.pt (Nano)</option>
+                            <option value="yolov8s.pt">yolov8s.pt (Small)</option>
+                            <option value="yolov8m.pt">yolov8m.pt (Medium)</option>
+                            <option value="yolov8l.pt">yolov8l.pt (Large)</option>
+                            <option value="yolov8x.pt">yolov8x.pt (XLarge)</option>
+                        </select>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Epochs</label>
+                            <input type="number" class="form-control" name="epochs" value="10" min="1">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Batch Size</label>
+                            <input type="number" class="form-control" name="batch_size" value="16" min="1">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Image Size</label>
+                            <input type="number" class="form-control" name="imgsz" value="640" step="32">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Device</label>
+                            <select class="form-select" name="device">
+                                <option value="0">GPU (0)</option>
+                                <option value="cpu">CPU</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-success" id="trainBtn">Start Training</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Jobs History -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">Training History</div>
+            <div class="card-body">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>Job ID</th>
+                            <th>Status</th>
+                            <th>Model</th>
+                            <th>Epochs</th>
+                            <th>Created At</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for job in project.jobs|sort(attribute='created_at', reverse=True) %}
+                        <tr>
+                            <td>{{ job.id }}</td>
+                            <td>
+                                <span
+                                    class="badge bg-{% if job.status == 'done' %}success{% elif job.status == 'failed' %}danger{% elif job.status == 'running' %}primary{% else %}secondary{% endif %}">
+                                    {{ job.status }}
+                                </span>
+                            </td>
+                            <td>{{ job.model_name }}</td>
+                            <td>{{ job.epochs }}</td>
+                            <td>{{ job.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                            <td>
+                                <a href="/job/{{ job.id }}" class="btn btn-sm btn-info">Monitor/Results</a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Dataset Upload
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('uploadBtn');
+        const status = document.getElementById('uploadStatus');
+        const formData = new FormData(e.target);
+
+        btn.disabled = true;
+        status.innerHTML = '<div class="spinner-border spinner-border-sm text-primary" role="status"></div> Uploading...';
+
+        try {
+            const res = await fetch('/project/{{ project.id }}/upload_dataset', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await res.json();
+
+            if (data.status === 'success') {
+                status.innerHTML = '<span class="text-success">Upload Successful!</span>';
+            } else {
+                status.innerHTML = '<span class="text-danger">Error: ' + (data.error || 'Unknown') + '</span>';
+            }
+        } catch (err) {
+            status.innerHTML = '<span class="text-danger">Upload Failed</span>';
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
+    // Start Training
+    document.getElementById('trainForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('trainBtn');
+
+        // Convert form data to JSON
+        const formData = new FormData(e.target);
+        const payload = Object.fromEntries(formData.entries());
+
+        btn.disabled = true;
+
+        try {
+            const res = await fetch('/project/{{ project.id }}/train', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+
+            if (data.status === 'success') {
+                window.location.href = `/job/${data.job_id}`;
+            } else {
+                alert("Failed to start job");
+                btn.disabled = false;
+            }
+        } catch (err) {
+            console.error(err);
+            alert("Error starting job");
+            btn.disabled = false;
+        }
+    });
+</script>
+{% endblock %}

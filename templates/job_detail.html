@@ -1,0 +1,91 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1>Job #{{ job.id }} - <span id="jobStatusBadge" class="badge bg-secondary">{{ job.status }}</span></h1>
+    <a href="/project/{{ job.project_id }}" class="btn btn-outline-secondary">Back to Project</a>
+</div>
+
+<div class="row">
+    <div class="col-md-4">
+        <div class="card mb-4">
+            <div class="card-header">Configuration</div>
+            <ul class="list-group list-group-flush">
+                <li class="list-group-item"><strong>Model:</strong> {{ job.model_name }}</li>
+                <li class="list-group-item"><strong>Epochs:</strong> {{ job.epochs }}</li>
+                <li class="list-group-item"><strong>Batch Size:</strong> {{ job.batch_size }}</li>
+                <li class="list-group-item"><strong>Image Size:</strong> {{ job.imgsz }}</li>
+                <li class="list-group-item"><strong>Device:</strong> {{ job.device }}</li>
+            </ul>
+        </div>
+
+        {% if job.status == 'done' %}
+        <div class="card mb-4 border-success">
+            <div class="card-header bg-success text-white">Results</div>
+            <div class="card-body">
+                <p>Training completed successfully.</p>
+                <!-- In a real app, serve these files via a route. For now, just placeholder or need a download route -->
+                <p class="text-muted">Results are saved in
+                    <code>storage/projects/{{ job.project_id }}/runs/{{ job.id }}</code></p>
+                <!-- TODO: Add download button -->
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="col-md-8">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>Live Logs</span>
+                <div class="spinner-border spinner-border-sm text-primary" role="status" id="loadingSpinner"
+                    style="display:none;"></div>
+            </div>
+            <div class="card-body bg-dark p-0">
+                <pre class="text-light p-3 mb-0" id="logContainer"
+                    style="height: 500px; overflow-y: auto; white-space: pre-wrap; font-family: monospace; font-size: 0.9em;"></pre>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const jobId = {{ job.id }};
+    const logContainer = document.getElementById('logContainer');
+    const statusBadge = document.getElementById('jobStatusBadge');
+
+    // Auto-scroll function
+    function scrollToBottom() {
+        logContainer.scrollTop = logContainer.scrollHeight;
+    }
+
+    if ('{{ job.status }}' !== 'done' && '{{ job.status }}' !== 'failed') {
+        const eventSource = new EventSource(`/job/${jobId}/stream`);
+        document.getElementById('loadingSpinner').style.display = 'block';
+
+        eventSource.onmessage = function (e) {
+            logContainer.textContent += e.data + "\n";
+            scrollToBottom();
+
+            // Check for completion markers in logs or logic
+            if (e.data.includes("Training completed successfully") || e.data.includes("Training failed")) {
+                eventSource.close();
+                document.getElementById('loadingSpinner').style.display = 'none';
+                location.reload(); // Reload to update status and show results
+            }
+        };
+
+        eventSource.onerror = function (e) {
+            console.error("EventSource failed:", e);
+            eventSource.close();
+            document.getElementById('loadingSpinner').style.display = 'none';
+        };
+    } else {
+        // Just fetch existing logs if possible, or user can view file.
+        // For now, if done, we might want to load the full log via an API or just show "Job Finished".
+        logContainer.textContent = "Job finished. Logs archived.";
+        // Improvement: Add an endpoint to fetch full log content for finished jobs.
+    }
+</script>
+{% endblock %}
